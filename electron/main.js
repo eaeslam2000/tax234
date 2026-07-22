@@ -34,8 +34,28 @@ function createWindow() {
   });
 
   // In production load build index.html, in dev load local dev server
-  const startUrl = process.env.ELECTRON_START_URL || `file://${path.join(__dirname, '../dist/index.html')}`;
-  mainWindow.loadURL(startUrl);
+  const distIndexPath = path.join(__dirname, '../dist/index.html');
+  if (process.env.ELECTRON_START_URL) {
+    mainWindow.loadURL(process.env.ELECTRON_START_URL);
+  } else if (fs.existsSync(distIndexPath)) {
+    mainWindow.loadFile(distIndexPath);
+  } else {
+    mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
+      <div style="font-family: system-ui, -apple-system, sans-serif; text-align: center; padding: 60px 20px; direction: rtl; background: #f8fafc; height: 100vh; box-sizing: border-box;">
+        <div style="max-width: 500px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+          <h2 style="color: #ef4444; margin-top: 0;">تنبيه: ملفات الواجهة غير مبنية</h2>
+          <p style="color: #475569; font-size: 15px; line-height: 1.6;">تأكد من بناء ملفات الواجهة في المجلد الرئيسي قبل تشغيل Electron.</p>
+          <div style="background: #0f172a; color: #38bdf8; padding: 12px; border-radius: 8px; font-family: monospace; text-align: left; margin: 20px 0; font-size: 14px;">
+            npm run build
+          </div>
+          <p style="color: #64748b; font-size: 14px;">ثم من داخل مجلد electron شغل:</p>
+          <div style="background: #0f172a; color: #38bdf8; padding: 12px; border-radius: 8px; font-family: monospace; text-align: left; margin: 20px 0; font-size: 14px;">
+            npm start
+          </div>
+        </div>
+      </div>
+    `)}`);
+  }
 
   mainWindow.on('closed', () => {
     mainWindow = null;

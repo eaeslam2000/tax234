@@ -3,29 +3,90 @@
  * نظام الأرشيف الإلكتروني وإدارة الملفات - قاعدة البيانات المحلية
  */
 
-const sqlite3 = require('sqlite3').verbose();
+let sqlite3;
+try {
+  sqlite3 = require('sqlite3').verbose();
+} catch (e) {
+  console.warn('sqlite3 native module not available, fallback to JSON persistence:', e.message);
+  sqlite3 = null;
+}
+
 const path = require('path');
 const fs = require('fs');
 
 class ArchiveDatabase {
   constructor(dbPath) {
     this.dbPath = dbPath || path.join(process.cwd(), 'archive_database.sqlite');
+    this.jsonPath = this.dbPath.replace(/\.sqlite$/, '.json');
     this.db = null;
+    this.isJsonFallback = !sqlite3;
+    this.jsonData = { folders: [], files: [] };
   }
 
   init() {
-    return new Promise((resolve, reject) => {
-      this.db = new sqlite3.Database(this.dbPath, (err) => {
-        if (err) {
-          console.error('فشل الاتصال بقاعدة بيانات SQLite:', err);
-          return reject(err);
-        }
-        console.log('تم الاتصال بقاعدة بيانات SQLite بنجاح:', this.dbPath);
-        this.createTables()
-          .then(() => resolve(true))
-          .catch(reject);
-      });
+    return new Promise((resolve) => {
+      if (!sqlite3) {
+        this.isJsonFallback = true;
+        this.initJsonDatabase();
+        return resolve(true);
+      }
+
+      try {
+        this.db = new sqlite3.Database(this.dbPath, (err) => {
+          if (err) {
+            console.warn('فشل الاتصال بـ SQLite، سيتم استخدام التخزين المحلي JSON:', err.message);
+            this.isJsonFallback = true;
+            this.initJsonDatabase();
+            return resolve(true);
+          }
+          console.log('تم الاتصال بقاعدة بيانات SQLite بنجاح:', this.dbPath);
+          this.createTables()
+            .then(() => resolve(true))
+            .catch((tableErr) => {
+              console.warn('فشل إنشاء الجداول، التحويل إلى JSON:', tableErr.message);
+              this.isJsonFallback = true;
+              this.initJsonDatabase();
+              resolve(true);
+            });
+        });
+      } catch (err) {
+        console.warn('خطأ أثناء تهيئة SQLite:', err.message);
+        this.isJsonFallback = true;
+        this.initJsonDatabase();
+        resolve(true);
+      }
     });
+  }
+
+  initJsonDatabase() {
+    if (fs.existsSync(this.jsonPath)) {
+      try {
+        const raw = fs.readFileSync(this.jsonPath, 'utf8');
+        this.jsonData = JSON.parse(raw);
+      } catch (e) {
+        this.jsonData = { folders: [], files: [] };
+      }
+    } else {
+      const now = new Date().toISOString();
+      this.jsonData = {
+        folders: [
+          { id: 'folder-1', name: 'المستندات الرسمية', color: '#3b82f6', icon: 'file-text', parent_id: null, created_at: now },
+          { id: 'folder-2', name: 'العقود والاتفاقيات', color: '#10b981', icon: 'briefcase', parent_id: null, created_at: now },
+          { id: 'folder-3', name: 'الهويات والشهادات', color: '#f59e0b', icon: 'shield', parent_id: null, created_at: now },
+          { id: 'folder-4', name: 'التقارير المالية', color: '#8b5cf6', icon: 'bar-chart', parent_id: null, created_at: now }
+        ],
+        files: []
+      };
+      this.saveJsonData();
+    }
+  }
+
+  saveJsonData() {
+    try {
+      fs.writeFileSync(this.jsonPath, JSON.stringify(this.jsonData, null, 2), 'utf8');
+    } catch (e) {
+      console.error('Error saving JSON db:', e);
+    }
   }
 
   createTables() {
@@ -92,6 +153,28 @@ class ArchiveDatabase {
   // Get all active files
   getFiles(filters = {}) {
     return new Promise((resolve, reject) => {
+      if (this.isJsonFallback) {
+        let result = [...this.jsonData.files];
+        if (filters.isTrash !== undefined) {
+          result = result.filter(f => Boolean(f.isTrash) === Boolean(filters.isTrash));
+        }
+        if (filters.folderId !== undefined) {
+          if (filters.folderId === null || filters.folderId === 'null') {
+            result = result.filter(f => !f.folderId);
+          } else if (filters.folderId !== 'all') {
+            result = result.filter(f => f.folderId === filters.folderId);
+          }
+        }
+        if (filters.category && filters.category !== 'all') {
+          result = result.filter(f => f.category === filters.category);
+        }
+        if (filters.search) {
+          const q = filters.search.toLowerCase();
+          result = result.filter(f => (f.name && f.name.toLowerCase().includes(q)) || (f.originalName && f.originalName.toLowerCase().includes(q)));
+        }
+        return resolve(result);
+      }
+
       let sql = `SELECT f.*, fd.name as folder_name FROM files f LEFT JOIN folders fd ON f.folder_id = fd.id WHERE 1=1`;
       const params = [];
 
@@ -154,11 +237,27 @@ class ArchiveDatabase {
   // Insert File
   addFile(fileData) {
     return new Promise((resolve, reject) => {
+      const now = new Date().toISOString();
+      const newFile = {
+        ...fileData,
+        uploadDate: now,
+        updatedAt: now,
+        isTrash: false,
+        ownerId: fileData.ownerId || 'user-1',
+        ownerName: fileData.ownerName || 'محمد أحمد',
+        sharedWith: fileData.sharedWith || []
+      };
+
+      if (this.isJsonFallback) {
+        this.jsonData.files.unshift(newFile);
+        this.saveJsonData();
+        return resolve(newFile);
+      }
+
       const sql = `
         INSERT INTO files (id, name, original_name, path, size, mime_type, category, folder_id, is_trash, owner_id, owner_name, shared_with, upload_date, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
-      const now = new Date().toISOString();
       const params = [
         fileData.id,
         fileData.name,
@@ -178,7 +277,7 @@ class ArchiveDatabase {
 
       this.db.run(sql, params, function (err) {
         if (err) return reject(err);
-        resolve({ ...fileData, uploadDate: now, updatedAt: now });
+        resolve(newFile);
       });
     });
   }
@@ -186,6 +285,12 @@ class ArchiveDatabase {
   // Delete file
   deleteFile(id) {
     return new Promise((resolve, reject) => {
+      if (this.isJsonFallback) {
+        this.jsonData.files = this.jsonData.files.filter(f => f.id !== id);
+        this.saveJsonData();
+        return resolve(true);
+      }
+
       this.db.run("DELETE FROM files WHERE id = ?", [id], (err) => {
         if (err) return reject(err);
         resolve(true);

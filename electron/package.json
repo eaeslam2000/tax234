@@ -8,9 +8,7 @@
     "start": "electron .",
     "build": "electron-builder --win nsis"
   },
-  "dependencies": {
-    "sqlite3": "^5.1.7"
-  },
+  "dependencies": {},
   "devDependencies": {
     "electron": "^29.1.0",
     "electron-builder": "^24.13.3"
@@ -18,12 +16,19 @@
   "build": {
     "appId": "com.archive.app",
     "productName": "نظام الأرشيف الإلكتروني",
+    "npmRebuild": false,
     "directories": {
       "output": "dist_installer"
     },
+    "files": [
+      "**/*",
+      "../dist/**/*"
+    ],
     "win": {
-      "target": ["nsis", "portable"],
-      "icon": "assets/icon.ico"
+      "target": [
+        "nsis",
+        "portable"
+      ]
     },
     "nsis": {
       "oneClick": false,
