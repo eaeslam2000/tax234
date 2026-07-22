@@ -1,0 +1,36 @@
+{
+  "name": "arabic-archive-system",
+  "version": "1.0.0",
+  "description": "نظام الأرشيف الإلكتروني وإدارة الملفات - تطبيق سطح المكتب",
+  "main": "main.js",
+  "author": "Full-Stack Desktop Developer",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "sqlite3": "^5.1.7"
+  },
+  "devDependencies": {
+    "electron": "^29.1.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.archive.app",
+    "productName": "نظام الأرشيف الإلكتروني",
+    "directories": {
+      "output": "dist_installer"
+    },
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "نظام الأرشيف الإلكتروني"
+    }
+  }
+}
